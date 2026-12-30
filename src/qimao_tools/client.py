@@ -1,8 +1,10 @@
 """七猫作家后台纯 HTTP 客户端骨架（无浏览器依赖）。"""
 
 from pathlib import Path
+import hashlib
 import json
 import os
+import time
 import requests
 
 
@@ -11,10 +13,32 @@ DEFAULT_COOKIE_PATH = Path(
 ).expanduser()
 
 BASE_URL = "https://zuozhe.qimao.com"
+SIGN_SECRET = "e4dgHJb831kSWNw4"
 DEFAULT_UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+
+
+def _md5(text: str) -> str:
+    return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+
+def _text_to_html(content: str) -> str:
+    """将纯文本按行包装为七猫编辑器所需的 <p>...</p> HTML。"""
+    lines = [line.strip() for line in content.replace("\r\n", "\n").split("\n")]
+    paras = [f"<p>{line}</p>" for line in lines if line]
+    return "".join(paras) if paras else "<p></p>"
+
+
+def build_signed_json(payload: dict) -> tuple[str, str, str]:
+    """按七猫前端 axios 拦截器规则生成紧凑 JSON body、b-sign、sign。"""
+    obj = {k: v for k, v in payload.items() if v is not None and v != ""}
+    obj["t"] = int(time.time() * 1000)
+    body = json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+    b_sign = _md5(body + SIGN_SECRET)
+    sign = _md5("AUTHORIZATION=" + SIGN_SECRET)
+    return body, b_sign, sign
 
 
 def parse_cookie_string(cookie_str: str) -> dict[str, str]:
@@ -65,9 +89,20 @@ class QimaoClient:
         resp.raise_for_status()
         return resp.json()
 
-    def _post(self, path: str, data: dict | None = None, as_json: bool = False) -> dict:
-        kwargs = {"json": data} if as_json else {"data": data}
-        resp = self.session.post(f"{BASE_URL}{path}", timeout=15, **kwargs)
+    def _post_json_signed(self, path: str, payload: dict) -> dict:
+        body, b_sign, sign = build_signed_json(payload)
+        resp = self.session.post(
+            f"{BASE_URL}{path}",
+            data=body.encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "sign": sign,
+                "b-sign": b_sign,
+                "pc-version": "2.1.7",
+                "screen": "1080,2310",
+            },
+            timeout=15,
+        )
         resp.raise_for_status()
         return resp.json()
 
@@ -83,24 +118,38 @@ class QimaoClient:
         return data.get("list", data.get("volume_list", []))
 
     def save_draft(self, book_id: str, title: str, content: str, volume_id: str = "") -> dict:
-        payload = {
-            "book_id": str(book_id),
-            "title": title,
-            "content": content,
-            "volume_id": str(volume_id),
-            "is_draft": "1",
-        }
-        return self._post("/api/pc/v1/book-chapter/save-chapter", data=payload)
-
-    def publish_chapter(self, book_id: str, title: str, content: str, volume_id: str = "") -> dict:
-        draft = self.save_draft(book_id, title, content, volume_id)
-        chapter_id = (
-            draft.get("data", {}).get("id")
-            or draft.get("data", {}).get("chapter_id")
+        vol = str(volume_id) if volume_id else "0"
+        created = self._post_json_signed(
+            "/api/pc/v2/book-chapter/upload-chapter",
+            {
+                "book_id": str(book_id),
+                "chapter_type": "1",
+                "publish_type": "3",
+                "volume_id": vol,
+            },
         )
+        data = created.get("data", {})
+        chapter_id = str(data.get("chapter_id", ""))
+        chapter_index = str(data.get("chapter_index", "1"))
         if not chapter_id:
-            return draft
-        return self._post(
-            "/api/pc/v1/book-chapter/draft-publish",
-            data={"book_id": str(book_id), "chapter_id": str(chapter_id)},
+            return created
+
+        return self._post_json_signed(
+            "/api/pc/v2/book-chapter/save-chapter",
+            {
+                "book_id": str(book_id),
+                "chapter_id": chapter_id,
+                "chapter_type": "1",
+                "chapter_index": chapter_index,
+                "chapter_name": title,
+                "is_vip": "0",
+                "chapter_content": _text_to_html(content),
+                "publish_type": "3",
+                "volume_id": vol,
+                "volume_content_type": "0",
+                "disclaimer_type": "1",
+                "pc_version": "1.0.0",
+                "aigc_list": [],
+                "aigc_apply_times": "0",
+            },
         )
