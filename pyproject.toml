@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qimao-tools"
+version = "0.1.0"
+description = "轻量级七猫作家后台命令行上传工具（纯 Python HTTP，无需浏览器，适配 postmarketOS ARM64）"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.28",
+]
+
+[project.scripts]
+qimao-tools = "qimao_tools.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
