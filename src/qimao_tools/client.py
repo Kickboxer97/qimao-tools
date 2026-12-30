@@ -117,6 +117,47 @@ class QimaoClient:
             return data
         return data.get("list", data.get("volume_list", []))
 
+    def list_drafts(self, book_id: str, page: int = 1, page_size: int = 200) -> list[dict]:
+        res = self._get(
+            "/api/pc/v1/book-chapter/list",
+            params={"book_id": str(book_id), "chapter_status": "3", "page": page, "page_size": page_size},
+        )
+        data = res.get("data", {})
+        if isinstance(data, list):
+            return data
+        return data.get("list", data.get("chapter_list", []))
+
+    def update_draft(
+        self,
+        book_id: str,
+        chapter_id: str,
+        chapter_index: str,
+        title: str,
+        content: str,
+        volume_id: str = "",
+    ) -> dict:
+        vol = str(volume_id) if volume_id else "0"
+        return self._post_json_signed(
+            "/api/pc/v2/book-chapter/save-chapter",
+            {
+                "book_id": str(book_id),
+                "chapter_id": str(chapter_id),
+                "chapter_type": "1",
+                "chapter_index": str(chapter_index),
+                "chapter_name": title,
+                "chapter_name_v2": title,
+                "is_vip": "0",
+                "chapter_content": _text_to_html(content),
+                "publish_type": "3",
+                "volume_id": vol,
+                "volume_content_type": "0",
+                "disclaimer_type": "1",
+                "pc_version": "1.0.0",
+                "aigc_list": [],
+                "aigc_apply_times": "0",
+            },
+        )
+
     def save_draft(self, book_id: str, title: str, content: str, volume_id: str = "") -> dict:
         vol = str(volume_id) if volume_id else "0"
         created = self._post_json_signed(
@@ -133,23 +174,4 @@ class QimaoClient:
         chapter_index = str(data.get("chapter_index", "1"))
         if not chapter_id:
             return created
-
-        return self._post_json_signed(
-            "/api/pc/v2/book-chapter/save-chapter",
-            {
-                "book_id": str(book_id),
-                "chapter_id": chapter_id,
-                "chapter_type": "1",
-                "chapter_index": chapter_index,
-                "chapter_name": title,
-                "is_vip": "0",
-                "chapter_content": _text_to_html(content),
-                "publish_type": "3",
-                "volume_id": vol,
-                "volume_content_type": "0",
-                "disclaimer_type": "1",
-                "pc_version": "1.0.0",
-                "aigc_list": [],
-                "aigc_apply_times": "0",
-            },
-        )
+        return self.update_draft(book_id, chapter_id, chapter_index, title, content, volume_id)

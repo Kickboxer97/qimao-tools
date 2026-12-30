@@ -7,6 +7,7 @@ import re
 
 _CHAPTER_NUM_RE = re.compile(r"第\s*(\d+)\s*章")
 _HEADING_RE = re.compile(r"^#+\s*(.+?)\s*$")
+_FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\s*\n?", re.DOTALL)
 
 
 @dataclass
@@ -19,9 +20,10 @@ class Chapter:
 
 
 def parse_chapter_file(path: str | Path) -> Chapter:
-    """读取本地 Markdown 或 TXT 章节文件并提取标题与正文。"""
+    """读取本地 Markdown 或 TXT 章节文件，剥离 YAML frontmatter 并提取标题与正文。"""
     file_path = Path(path)
-    raw = file_path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+    raw = file_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    raw = _FRONTMATTER_RE.sub("", raw, count=1).strip()
     lines = raw.split("\n")
 
     title = ""
