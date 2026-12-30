@@ -43,18 +43,11 @@ def _cmd_volumes(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_publish(args: argparse.Namespace) -> int:
+def _cmd_create_chapter(args: argparse.Namespace) -> int:
     chap = parse_chapter_file(args.file)
     client = QimaoClient()
-    if args.draft:
-        res = client.save_draft(args.book_id, chap.title, chap.content, args.volume_id)
-        print(res)
-    else:
-        if not args.confirm_publish:
-            print("安全拦截：正式发布必须加上 --confirm-publish（或改用 --draft 保存草稿）", file=sys.stderr)
-            return 2
-        res = client.publish_chapter(args.book_id, chap.title, chap.content, args.volume_id)
-        print(res)
+    res = client.save_draft(args.book_id, chap.title, chap.content, args.volume_id)
+    print(res)
     return 0
 
 
@@ -77,13 +70,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_vols.add_argument("--book-id", required=True, help="七猫作品 ID")
     p_vols.set_defaults(func=_cmd_volumes)
 
-    p_pub = sub.add_parser("publish", help="上传章节到七猫作家后台")
-    p_pub.add_argument("file", help="章节文件路径")
-    p_pub.add_argument("--book-id", required=True, help="七猫作品 ID")
-    p_pub.add_argument("--volume-id", default="", help="分卷 ID（可选）")
-    p_pub.add_argument("--draft", action="store_true", help="仅保存草稿")
-    p_pub.add_argument("--confirm-publish", action="store_true", help="确认正式发布")
-    p_pub.set_defaults(func=_cmd_publish)
+    p_create = sub.add_parser("create-chapter", help="根据书籍新建章节（保存草稿）")
+    p_create.add_argument("file", help="章节文件路径")
+    p_create.add_argument("--book-id", required=True, help="七猫作品 ID")
+    p_create.add_argument("--volume-id", default="", help="分卷 ID（可选）")
+    p_create.set_defaults(func=_cmd_create_chapter)
 
     return parser
 
