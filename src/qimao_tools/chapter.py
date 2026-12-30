@@ -6,6 +6,7 @@ import re
 
 
 _CHAPTER_NUM_RE = re.compile(r"第\s*(\d+)\s*章")
+_CHAPTER_PREFIX_RE = re.compile(r"^第\s*\d+\s*章[\s_：:\-—]*")
 _HEADING_RE = re.compile(r"^#+\s*(.+?)\s*$")
 _FRONTMATTER_RE = re.compile(r"\A---\n.*?\n---\s*\n?", re.DOTALL)
 
@@ -48,11 +49,14 @@ def parse_chapter_file(path: str | Path) -> Chapter:
             chapter_no = int(num_match.group(1))
             break
 
+    # 七猫后台会自动补上「第X章」，这里去掉前缀只保留纯标题
+    clean_title = _CHAPTER_PREFIX_RE.sub("", title).strip() or title
+
     word_count = len(re.sub(r"\s+", "", content))
     return Chapter(
         path=file_path,
         chapter_no=chapter_no,
-        title=title,
+        title=clean_title,
         content=content,
         word_count=word_count,
     )

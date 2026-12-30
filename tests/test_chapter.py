@@ -12,7 +12,7 @@ class TestChapterParser(unittest.TestCase):
             p.write_text("# 第001章 启程\n\n天还没亮，风很大。\n他背上行囊。", encoding="utf-8")
             chap = parse_chapter_file(p)
             self.assertEqual(chap.chapter_no, 1)
-            self.assertEqual(chap.title, "第001章 启程")
+            self.assertEqual(chap.title, "启程")
             self.assertEqual(chap.word_count, len("天还没亮，风很大。他背上行囊。"))
 
     def test_strip_yaml_frontmatter(self):
@@ -24,7 +24,7 @@ class TestChapterParser(unittest.TestCase):
             )
             chap = parse_chapter_file(p)
             self.assertEqual(chap.chapter_no, 2)
-            self.assertEqual(chap.title, "第002章 满桶红膏青蟹")
+            self.assertEqual(chap.title, "满桶红膏青蟹")
             self.assertEqual(chap.content, "正文第一段。")
 
 
