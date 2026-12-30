@@ -137,10 +137,13 @@ class QimaoClient:
         return data.get("list", data.get("volume_list", []))
 
     def _get_signed(self, path: str, params: dict) -> dict:
-        full_params = {k: str(v) for k, v in params.items() if v is not None and v != ""}
+        full_params = {k: ("" if v is None else str(v)) for k, v in params.items()}
         full_params["t"] = str(int(time.time() * 1000))
-        qs = "&".join(f"{k}={full_params[k]}" for k in sorted(full_params))
-        sign = _md5(qs + SIGN_SECRET)
+        keys = sorted(full_params)
+        # 前端 set_url_sign 会去掉 & 分隔符，按 key 字典序无分隔拼接 k=v
+        sign_str = "".join(f"{k}={full_params[k]}" for k in keys)
+        sign = _md5(sign_str + SIGN_SECRET)
+        qs = "&".join(f"{k}={full_params[k]}" for k in keys)
         url = f"{BASE_URL}{path}?sign={sign}&{qs}"
         resp = self.session.get(
             url,
@@ -155,15 +158,25 @@ class QimaoClient:
         return resp.json()
 
     def list_drafts(self, book_id: str, is_draft: int = 1, order_type: int = 1) -> list[dict]:
-        res = self._get_signed(
-            "/api/pc/v1/book-chapter/list",
-            {
+        params = {
+            "book_id": str(book_id),
+            "chapter_type": "1",
+            "is_draft": str(is_draft),
+            "order_type": str(order_type),
+        }
+        if is_draft == 0:
+            params = {
                 "book_id": str(book_id),
-                "chapter_type": "1",
-                "is_draft": str(is_draft),
+                "chapter_name": "",
+                "is_draft": "0",
                 "order_type": str(order_type),
-            },
-        )
+                "page": "1",
+                "page_size": "100",
+                "search_type": "2",
+                "tab_type": "0",
+                "volume_id": "0",
+            }
+        res = self._get_signed("/api/pc/v1/book-chapter/list", params)
         data = res.get("data", {})
         if isinstance(data, list):
             return data
