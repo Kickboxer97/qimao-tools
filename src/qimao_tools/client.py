@@ -49,6 +49,7 @@ class QimaoClient:
 
     def __init__(self, cookies: dict[str, str] | None = None, cookie_path: Path = DEFAULT_COOKIE_PATH):
         self.session = requests.Session()
+        self.session.trust_env = False
         self.session.headers.update(
             {
                 "User-Agent": DEFAULT_UA,
@@ -59,11 +60,47 @@ class QimaoClient:
         loaded = cookies if cookies is not None else load_cookies(cookie_path)
         self.session.cookies.update(loaded)
 
+    def _get(self, path: str, params: dict | None = None) -> dict:
+        resp = self.session.get(f"{BASE_URL}{path}", params=params, timeout=15)
+        resp.raise_for_status()
+        return resp.json()
+
+    def _post(self, path: str, data: dict | None = None, as_json: bool = False) -> dict:
+        kwargs = {"json": data} if as_json else {"data": data}
+        resp = self.session.post(f"{BASE_URL}{path}", timeout=15, **kwargs)
+        resp.raise_for_status()
+        return resp.json()
+
     def list_books(self) -> list[dict]:
-        raise NotImplementedError("待抓包对接七猫作家后台作品列表接口")
+        res = self._get("/api/pc/v1/book/book-list-v2")
+        return res.get("data", {}).get("list", [])
+
+    def list_volumes(self, book_id: str) -> list[dict]:
+        res = self._get("/api/pc/v1/book-chapter/volume-list", params={"book_id": book_id})
+        data = res.get("data", {})
+        if isinstance(data, list):
+            return data
+        return data.get("list", data.get("volume_list", []))
 
     def save_draft(self, book_id: str, title: str, content: str, volume_id: str = "") -> dict:
-        raise NotImplementedError("待抓包对接七猫作家后台保存草稿接口")
+        payload = {
+            "book_id": str(book_id),
+            "title": title,
+            "content": content,
+            "volume_id": str(volume_id),
+            "is_draft": "1",
+        }
+        return self._post("/api/pc/v1/book-chapter/save-chapter", data=payload)
 
     def publish_chapter(self, book_id: str, title: str, content: str, volume_id: str = "") -> dict:
-        raise NotImplementedError("待抓包对接七猫作家后台发布章节接口")
+        draft = self.save_draft(book_id, title, content, volume_id)
+        chapter_id = (
+            draft.get("data", {}).get("id")
+            or draft.get("data", {}).get("chapter_id")
+        )
+        if not chapter_id:
+            return draft
+        return self._post(
+            "/api/pc/v1/book-chapter/draft-publish",
+            data={"book_id": str(book_id), "chapter_id": str(chapter_id)},
+        )

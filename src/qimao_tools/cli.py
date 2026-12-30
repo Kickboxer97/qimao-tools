@@ -24,16 +24,37 @@ def _cmd_cookie_set(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_books(args: argparse.Namespace) -> int:
+    client = QimaoClient()
+    books = client.list_books()
+    if not books:
+        print("当前账号下没有作品。")
+        return 0
+    for b in books:
+        print(f"{b.get('book_id')}\t{b.get('title')}\t字数:{b.get('total_words', 0)}")
+    return 0
+
+
+def _cmd_volumes(args: argparse.Namespace) -> int:
+    client = QimaoClient()
+    vols = client.list_volumes(args.book_id)
+    for v in vols:
+        print(f"{v.get('id') or v.get('volume_id')}\t{v.get('name') or v.get('volume_name') or v.get('title')}")
+    return 0
+
+
 def _cmd_publish(args: argparse.Namespace) -> int:
     chap = parse_chapter_file(args.file)
     client = QimaoClient()
     if args.draft:
-        client.save_draft(args.book_id, chap.title, chap.content, args.volume_id)
+        res = client.save_draft(args.book_id, chap.title, chap.content, args.volume_id)
+        print(res)
     else:
         if not args.confirm_publish:
             print("安全拦截：正式发布必须加上 --confirm-publish（或改用 --draft 保存草稿）", file=sys.stderr)
             return 2
-        client.publish_chapter(args.book_id, chap.title, chap.content, args.volume_id)
+        res = client.publish_chapter(args.book_id, chap.title, chap.content, args.volume_id)
+        print(res)
     return 0
 
 
@@ -49,7 +70,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_cookie.add_argument("cookie", help="Cookie 请求头字符串")
     p_cookie.set_defaults(func=_cmd_cookie_set)
 
-    p_pub = sub.add_parser("publish", help="上传章节到七猫作家后台（接口待抓包对接）")
+    p_books = sub.add_parser("books", help="列出当前账号下的作品")
+    p_books.set_defaults(func=_cmd_books)
+
+    p_vols = sub.add_parser("volumes", help="列出指定作品的分卷")
+    p_vols.add_argument("--book-id", required=True, help="七猫作品 ID")
+    p_vols.set_defaults(func=_cmd_volumes)
+
+    p_pub = sub.add_parser("publish", help="上传章节到七猫作家后台")
     p_pub.add_argument("file", help="章节文件路径")
     p_pub.add_argument("--book-id", required=True, help="七猫作品 ID")
     p_pub.add_argument("--volume-id", default="", help="分卷 ID（可选）")
