@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from qimao_tools.chapter import parse_chapter_file
+from qimao_tools.client import html_to_text
 
 
 class TestChapterParser(unittest.TestCase):
@@ -26,6 +27,12 @@ class TestChapterParser(unittest.TestCase):
             self.assertEqual(chap.chapter_no, 2)
             self.assertEqual(chap.title, "满桶红膏青蟹")
             self.assertEqual(chap.content, "正文第一段。")
+
+    def test_html_to_text(self):
+        self.assertEqual(
+            html_to_text("<p>第一段。</p><p>第二段&amp;结束。</p>"),
+            "第一段。\n\n第二段&结束。",
+        )
 
 
 if __name__ == "__main__":

@@ -2,8 +2,10 @@
 
 from pathlib import Path
 import hashlib
+import html as html_lib
 import json
 import os
+import re
 import time
 import requests
 
@@ -29,6 +31,23 @@ def _text_to_html(content: str) -> str:
     lines = [line.strip() for line in content.replace("\r\n", "\n").split("\n")]
     paras = [f"<p>{line}</p>" for line in lines if line]
     return "".join(paras) if paras else "<p></p>"
+
+
+def html_to_text(content: str) -> str:
+    """将七猫编辑器返回的 <p>...</p> HTML 还原为纯文本段落。"""
+    if not content:
+        return ""
+    text = re.sub(r"<br\s*/?>", "\n", content, flags=re.I)
+    text = re.sub(r"</p\s*>", "\n\n", text, flags=re.I)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html_lib.unescape(text)
+    lines = [line.strip() for line in text.replace("\r\n", "\n").split("\n")]
+    paras = [line for line in lines if line]
+    return "\n\n".join(paras)
+
+
+def _sanitize_filename(name: str) -> str:
+    return re.sub(r'[\\/:*?"<>|]+', "_", name).strip()
 
 
 def build_signed_json(payload: dict) -> tuple[str, str, str]:
@@ -117,15 +136,83 @@ class QimaoClient:
             return data
         return data.get("list", data.get("volume_list", []))
 
-    def list_drafts(self, book_id: str, page: int = 1, page_size: int = 200) -> list[dict]:
-        res = self._get(
+    def _get_signed(self, path: str, params: dict) -> dict:
+        full_params = {k: str(v) for k, v in params.items() if v is not None and v != ""}
+        full_params["t"] = str(int(time.time() * 1000))
+        qs = "&".join(f"{k}={full_params[k]}" for k in sorted(full_params))
+        sign = _md5(qs + SIGN_SECRET)
+        url = f"{BASE_URL}{path}?sign={sign}&{qs}"
+        resp = self.session.get(
+            url,
+            headers={
+                "sign": _md5("AUTHORIZATION=" + SIGN_SECRET),
+                "pc-version": "2.1.7",
+                "Referer": f"{BASE_URL}/front/book-manage/draft",
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    def list_drafts(self, book_id: str, is_draft: int = 1, order_type: int = 1) -> list[dict]:
+        res = self._get_signed(
             "/api/pc/v1/book-chapter/list",
-            params={"book_id": str(book_id), "chapter_status": "3", "page": page, "page_size": page_size},
+            {
+                "book_id": str(book_id),
+                "chapter_type": "1",
+                "is_draft": str(is_draft),
+                "order_type": str(order_type),
+            },
         )
         data = res.get("data", {})
         if isinstance(data, list):
             return data
         return data.get("list", data.get("chapter_list", []))
+
+    def get_chapter(self, book_id: str, chapter_id: str) -> dict:
+        res = self._get_signed(
+            "/api/pc/v1/book-chapter/chapter-index",
+            {
+                "pc_version": "1.0.0",
+                "book_id": str(book_id),
+                "chapter_id": str(chapter_id),
+            },
+        )
+        return res.get("data", {}).get("chapter_info", {})
+
+    def pull_chapters(
+        self,
+        book_id: str,
+        out_dir: str | Path,
+        is_draft: int = 1,
+        delay: float = 0.1,
+    ) -> list[Path]:
+        target_dir = Path(out_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        items = self.list_drafts(book_id, is_draft=is_draft, order_type=1)
+        saved: list[Path] = []
+        for idx, item in enumerate(items, 1):
+            cid = str(item.get("chapter_id", ""))
+            if not cid:
+                continue
+            info = self.get_chapter(book_id, cid)
+            title = (
+                info.get("chapter_name_v2")
+                or info.get("chapter_name")
+                or item.get("chapter_name_txt")
+                or f"章节_{cid}"
+            ).strip()
+            chap_idx = str(item.get("chapter_index") or info.get("chapter_index") or idx)
+            num_str = chap_idx.zfill(3) if chap_idx.isdigit() else str(idx).zfill(3)
+            raw_html = info.get("content", "")
+            text = html_to_text(raw_html)
+            safe_title = _sanitize_filename(title)
+            file_path = target_dir / f"第{num_str}章 {safe_title}.md"
+            file_path.write_text(text + "\n", encoding="utf-8")
+            saved.append(file_path)
+            if delay > 0:
+                time.sleep(delay)
+        return saved
 
     def update_draft(
         self,

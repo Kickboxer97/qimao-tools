@@ -51,6 +51,14 @@ def _cmd_create_chapter(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_pull(args: argparse.Namespace) -> int:
+    client = QimaoClient()
+    is_draft = 0 if args.published else 1
+    saved = client.pull_chapters(args.book_id, args.out_dir, is_draft=is_draft)
+    print(f"已同步 {len(saved)} 章到：{args.out_dir}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="qimao-tools", description="七猫作家后台轻量命令行工具")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -75,6 +83,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument("--book-id", required=True, help="七猫作品 ID")
     p_create.add_argument("--volume-id", default="", help="分卷 ID（可选）")
     p_create.set_defaults(func=_cmd_create_chapter)
+
+    p_pull = sub.add_parser("pull", help="把远端章节正文同步回本地目录")
+    p_pull.add_argument("--book-id", required=True, help="七猫作品 ID")
+    p_pull.add_argument("--out-dir", required=True, help="本地输出目录")
+    p_pull.add_argument("--published", action="store_true", help="同步已发布章节（默认同步草稿箱）")
+    p_pull.set_defaults(func=_cmd_pull)
 
     return parser
 
